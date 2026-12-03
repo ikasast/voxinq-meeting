@@ -232,6 +232,9 @@ they are a tab. Once there are minutes, they are a tab beside the minutes.
 - **Add your own question** and it is followed the same way.
 - **A talk in English** gets each question in English too, marked `EN`: click the question to see
   it. A question of your own gets its English at the next update.
+- **From outside your private network** the questions can be read, and they follow the recording
+  as it goes, but there is no switch, no **Update now**, and nothing to add, remove or keep. They
+  appear once the person recording has switched preparing on.
 
 Each update reads only what is new, so a long talk costs the same per update as a short one. If
 you switch it on late, the first update reads the newest part and says how much it left out.
