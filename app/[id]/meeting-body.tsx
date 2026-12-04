@@ -140,18 +140,23 @@ export function MeetingBody({
             </div>
             {/* Room under the last line for the recording dock. Inside the column, not after it:
                 the questions stay put only as far as the end of what holds them, and a recording
-                keeps the page at the very bottom. */}
-            {prepStart.ended ? null : <div aria-hidden className="h-28" />}
+                keeps the page at the very bottom. On a phone showing the questions it would only
+                push them down: they come after it there, and keep their own room below. */}
+            {prepStart.ended ? null : (
+              <div aria-hidden className={`h-28 ${side && tab === "prep" ? "max-lg:hidden" : ""}`} />
+            )}
           </div>
         </div>
         {/* Reaches the window's right edge like the transcript's panel. Room at the foot for the
-            button that floats there. */}
+            button that floats there, and on a phone for the recording dock, which otherwise sat
+            over the answered questions and the summary with no way to scroll them out from under
+            it. */}
         {side ? (
           <aside
             aria-label={t("Questions")}
             className={`min-w-0 max-lg:mt-6 lg:sticky lg:top-0 lg:-mb-12 lg:-mr-8 lg:-mt-6 lg:h-dvh lg:w-[min(24rem,38vw)] lg:shrink-0 lg:overflow-y-auto lg:border-l lg:border-[var(--border)] lg:bg-[var(--panel)] lg:px-6 lg:pb-24 lg:pt-6 ${
               tab === "prep" ? "" : "max-lg:hidden"
-            }`}
+            } ${prepStart.ended ? "" : "max-lg:pb-28"}`}
           >
             <PrepView model={prep} />
           </aside>
