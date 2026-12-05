@@ -96,11 +96,13 @@ export function RecordingBar() {
       <button
         type="button"
         onClick={() => void r.stop()}
-        title={t("Stop recording. The meeting stays open; end it on its page.")}
-        aria-label={t("Stop recording")}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--error)] text-white hover:opacity-90"
+        title={t("Pause the recording. The meeting stays open; end it with Stop on its page.")}
+        aria-label={t("Pause recording")}
+        className="flex h-8 w-8 shrink-0 items-center justify-center gap-[3px] rounded-full bg-[var(--error)] text-white hover:opacity-90"
       >
-        <span aria-hidden className="h-2.5 w-2.5 rounded-[2px] bg-white" />
+        {/* Two bars, as on the meeting page's button that does the same. */}
+        <span aria-hidden className="h-3 w-[3px] rounded-[1px] bg-white" />
+        <span aria-hidden className="h-3 w-[3px] rounded-[1px] bg-white" />
       </button>
     </div>
   );

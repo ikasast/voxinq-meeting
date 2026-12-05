@@ -717,8 +717,19 @@ html[data-theme="light"] .logo-dark {
 .recording-dot {
   animation: recording-breathe 2.4s ease-in-out infinite;
 }
+/* A paused recording's running time, in the dock: on and off like a recorder's display, so a
+   glance tells it apart from one that is taking sound. */
+@keyframes paused-blink {
+  50% {
+    visibility: hidden;
+  }
+}
+.paused-blink {
+  animation: paused-blink 1.2s steps(1, end) infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .recording-dot {
+  .recording-dot,
+  .paused-blink {
     animation: none;
   }
 }

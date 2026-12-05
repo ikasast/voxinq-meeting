@@ -50,12 +50,13 @@ describe("ending a meeting", () => {
   const page = read("app/[id]/recording-dock.tsx");
 
   it("asks in the reader's language", () => {
-    // The three end dialogs were the last English on the recording screen.
-    // Generate minutes and Diarize ask in their own dialog, with choices (end-dialog.tsx).
-    const both = page + read("app/[id]/recording/end-dialog.tsx");
+    // The end dialogs were the last English on the recording screen. Stop asks in a sheet
+    // (stop-sheet.tsx), and Diarize in its own dialog (end-dialog.tsx).
+    const both = page + read("app/[id]/recording/stop-sheet.tsx") + read("app/[id]/recording/end-dialog.tsx");
     for (const s of [
-      "End the meeting without generating minutes.",
-      "Start generating minutes and end the meeting.",
+      "End and keep the transcript",
+      "End the meeting and start speaker diarization.",
+      "End the meeting without keeping it.",
       "Protect the recording (otherwise",
     ]) {
       const at = both.indexOf(s);
@@ -75,7 +76,7 @@ describe("ending a meeting", () => {
     expect(body).not.toContain("permanent=1");
     // Not transcribed on the way out: that spends the GPU on something being thrown away.
     expect(body).not.toContain("transcribeAfterRecording");
-    expect(page).toContain("onClick={() => void close().then(discardAndEnd)}");
+    expect(page).toContain("void discardAndEnd();");
   });
 });
 
