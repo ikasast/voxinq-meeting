@@ -11,10 +11,14 @@ const body = readFileSync(join(__dirname, "..", "app/[id]/meeting-body.tsx"), "u
 
 describe("the questions on a phone while recording", () => {
   it("keep room of their own below them for the dock", () => {
-    expect(body).toContain('${prepStart.ended ? "" : "max-lg:pb-28"}');
+    expect(body).toContain('${dockRoom ? "max-lg:pb-28" : ""}');
   });
 
   it("are not pushed down by the transcript's room for it", () => {
     expect(body).toContain('className={`h-28 ${side && tab === "prep" ? "max-lg:hidden" : ""}`}');
+  });
+
+  it("leave no room for a dock that an outside reader does not have", () => {
+    expect(body).toContain("const dockRoom = !prepStart.ended && !prepStart.readOnly;");
   });
 });

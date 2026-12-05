@@ -236,7 +236,33 @@ describe("as an extension", () => {
   });
 
   it("is hidden on the meeting's page and in Settings while it is off", () => {
-    expect(read("app/[id]/page.tsx")).toContain("show: !external && extensions.prep");
+    expect(read("app/[id]/page.tsx")).toContain("show: extensions.prep,");
     expect(read("app/settings/page.tsx")).toContain("{extensions.prep ? (");
+  });
+});
+
+describe("read from outside the private network", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+  const page = read("app/[id]/page.tsx");
+  const panel = read("app/[id]/prep-panel.tsx");
+
+  it("is shown, and follows a meeting recorded on a phone in the room", () => {
+    // Nobody records on an external page, so "not recording here" cannot mean "over".
+    expect(page).toContain("ended: external ? Boolean(meeting.endedAt) : !recordHere,");
+    expect(page).toContain("readOnly: external,");
+    // Polled while the meeting runs even before preparing is switched on: the reader has no
+    // switch of their own, and the person recording can turn it on at any time.
+    expect(panel).toContain("const polling = live || (show && readOnly && !ended);");
+  });
+
+  it("offers nothing the proxy would refuse", () => {
+    // The switch, Update now, the box for your own question, Remove and Keep are all writes.
+    expect(panel).toContain("{!ended && !readOnly ? (");
+    expect(panel.match(/\{readOnly \? null : \(/g)).toHaveLength(2);
+    expect(panel.match(/\{model\.readOnly \? null : \(/g)).toHaveLength(2);
+  });
+
+  it("is not offered empty to a reader", () => {
+    expect(panel).toContain("(!ended && (state.enabled || !readOnly))");
   });
 });

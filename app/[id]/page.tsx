@@ -245,8 +245,11 @@ export default async function MeetingPage({
           </>
         }
         prep={{
-          show: !external && extensions.prep,
-          ended: !recordHere,
+          show: extensions.prep,
+          // From outside nobody records here, but the meeting can still be under way on a
+          // phone in the room: it is over when the meeting says so.
+          ended: external ? Boolean(meeting.endedAt) : !recordHere,
+          readOnly: external,
           initial: {
             enabled: meeting.prepEnabled,
             prep: readPrep(prep?.body),
