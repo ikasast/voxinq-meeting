@@ -107,25 +107,29 @@ recording starts immediately.
      nothing is lost; what you give up is reading along while you talk. A **recording only**
      badge stays beside the status.
 
-4. **End** — the menu beside the record button:
-   - **Generate minutes** — minutes are written in the background.
-   - **Diarize** — speakers are separated first (enrolled voices get their names); write the
-     minutes after checking them. With the Speaker separation extension.
-   - **End only** — just stop; do the rest later.
+4. **Pause or stop.** While recording, the big button shows two bars: it **pauses**, and pressed
+   again it carries on in the same recording. The running time blinks under **Paused** meanwhile.
+   **Stop**, the square beside it, ends the meeting and asks how:
+   - **End and keep the transcript** — the usual way. Write the minutes later from the meeting
+     page, or for several meetings at once from the list.
+   - **End and diarize** — speakers are separated first (enrolled voices get their names); write
+     the minutes after checking them. With the Speaker separation extension.
    - **End without saving** — for a meeting started by mistake. It goes to Trash, where it can be
      restored for 30 days.
 
+   Tick **Protect the recording** there to keep the audio past seven days. While the recording is
+   kept, **Resume recording** on the meeting page records more of an ended meeting.
+
    When nothing was transcribed during the meeting — on a machine that transcribes at the end, or
-   after **Record only** — ending it puts the transcription in the queue, and the minutes follow
-   once it is done. The page can be closed.
+   after **Record only** — ending it puts the transcription in the queue. The page can be closed.
 
 **The dock** at the bottom holds what is pressed while recording: the moon to **rest the screen**
 (black, with the running time still counting; a touch brings it back), the input level, the
-running time, the record button, and **End**. *Settings → Appearance* can rest the screen by itself
+running time, the record button, and **Stop**. *Settings → Appearance* can rest the screen by itself
 after a while; phones and the Android app do it after a minute unless told otherwise.
 
 **The recording goes on when you leave the page.** Open another meeting, the settings or the
-list, and a bar at the bottom says what is recording, with its time and **Stop**. Closing the tab
+list, and a bar at the bottom says what is recording, with its time and **Pause**. Closing the tab
 does stop a browser recording, and the tab asks first.
 
 **A dropped connection costs nothing.** For a few seconds the status says *Reconnecting*; after

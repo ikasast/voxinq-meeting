@@ -168,7 +168,7 @@ describe("the recording screen", () => {
     const stopRecording = between(dock, "const stopRecording = useCallback", "// Change recording source");
     expect(stopRecording).toContain("if (mine) await recStop();");
     expect(stopRecording).toContain("else await recSettled(meetingId);");
-    const close = between(dock, "const closeMeeting = useCallback", "// Asked from the dialog");
+    const close = between(dock, "const closeMeeting = useCallback", "const endWithDiarization");
     expect(close.indexOf("await stopRecording();")).toBeLessThan(close.indexOf("/api/meetings/${meetingId}/end"));
   });
 

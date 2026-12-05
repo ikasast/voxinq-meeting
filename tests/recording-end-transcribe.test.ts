@@ -24,16 +24,15 @@ describe("the end of a meeting with no live transcript", () => {
   });
 
   it("covers a recording left to run beside something else, not only a slow host", () => {
-    expect(fn).toContain('if (!awaitingTranscript && !(deferred && transcripts.length === 0)) return "live";');
+    expect(fn).toContain("if (!awaitingTranscript && !(deferred && transcripts.length === 0)) return;");
     // Set whenever recording starts without live recognition, whichever the reason.
     expect(page).toContain("if (!live) setAwaitingTranscript(true);");
   });
 
-  it("can be ended with minutes or speakers, though nothing is on screen yet", () => {
-    // These were disabled for an empty transcript, which on a host that transcribes at the end
-    // is every meeting: the only way out was "End only".
-    const guard = "disabled={busy !== \"none\" || (transcripts.length === 0 && !awaitingTranscript)}";
-    expect(page.split(guard).length - 1).toBe(2);
+  it("can be ended with speakers, though nothing is on screen yet", () => {
+    // This was disabled for an empty transcript, which on a host that transcribes at the end
+    // is every meeting: the only way out was ending with the transcript alone.
+    expect(page).toContain("canDiarize={speakersOn ? transcripts.length > 0 || awaitingTranscript : undefined}");
   });
 
   it("queues the recognition rather than running it from the page", () => {
@@ -47,20 +46,12 @@ describe("the end of a meeting with no live transcript", () => {
     expect(fn).toContain("meetingLangRef.current ?? sttLanguageRef.current");
   });
 
-  it("leaves the minutes to the queue when there is no transcript yet", () => {
-    const end = page.slice(page.indexOf("const endWithMinutes"), page.indexOf("const endWithDiarization"));
-    expect(end).toContain("transcribeAfterRecording(minutes)");
-    // Asked for directly only when the transcript already exists.
-    const ask = end.indexOf('fetch("/api/claude/summary"');
-    expect(ask).toBeGreaterThan(end.indexOf('if (later === "live")'));
-  });
-
   it("ends the meeting before queueing, as every other path does", () => {
     // The ending itself is one shared step; each way out takes it before asking for anything.
-    const close = page.slice(page.indexOf("const closeMeeting"), page.indexOf("const endWithMinutes"));
+    const close = page.slice(page.indexOf("const closeMeeting"), page.indexOf("const endWithDiarization"));
     expect(close).toContain("/end`");
     expect(close.indexOf("/end`")).toBeGreaterThan(close.indexOf("await stopRecording()"));
-    for (const name of ["endWithMinutes", "endWithDiarization", "endOnly"]) {
+    for (const name of ["endWithDiarization", "endKeepingTranscript"]) {
       const from = page.indexOf(`const ${name}`);
       const body = page.slice(from, page.indexOf("}, [", from));
       expect(body.indexOf("closeMeeting("), name).toBeGreaterThan(-1);

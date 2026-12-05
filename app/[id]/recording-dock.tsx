@@ -7,10 +7,10 @@ import { useRouter } from "next/navigation";
 import { effectiveSttLanguage } from "@/lib/stt/models";
 import { sttHealth } from "@/lib/stt/preload";
 import { useConfirmEx } from "../confirm-dialog";
-import { DropMenu, MENU_ITEM, MenuRule } from "../drop-menu";
-import { ChevronUpIcon, MoonIcon } from "../icons";
+import { MoonIcon } from "../icons";
 import { PreflightCheck } from "./recording/preflight-check";
 import { type EndChoice, EndDialog } from "./recording/end-dialog";
+import { StopSheet } from "./recording/stop-sheet";
 import { IdlePrompt, ShareHint, ShareStatus } from "./recording/share-status";
 import { IDLE_MS } from "@/app/recorder";
 import { PROPS_WIDE, Prop } from "./property";
@@ -129,8 +129,10 @@ export function RecordingDock({
   // Chosen for this meeting rather than decided by the hardware: something else was using the
   // card and the answer was to leave it alone. Recording happens; the text arrives at the end.
   const [recordOnly, setRecordOnly] = useState(false);
-  // Which way of ending is being asked about, if any (end-dialog.tsx).
-  const [endDialog, setEndDialog] = useState<null | "minutes" | "diarize">(null);
+  // Stop asks how to end the meeting (stop-sheet.tsx); speaker separation then asks how many
+  // people spoke (end-dialog.tsx).
+  const [stopSheet, setStopSheet] = useState(false);
+  const [diarizeDialog, setDiarizeDialog] = useState(false);
   // Audio was recorded here that nothing recognised as it came in -- on a host that transcribes
   // at the end, or in a record-only session. The transcript on screen is empty, which is not
   // the same as there being nothing to end the meeting with: minutes and speakers can still be
@@ -174,7 +176,7 @@ export function RecordingDock({
   const [toast, setToast] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [resharing, setResharing] = useState(false);
-  const [busy, setBusy] = useState<"none" | "summary">("none");
+  const [busy, setBusy] = useState<"none" | "ending">("none");
 
 
   // Back on the resting screen wakes it, as a tap does. Leaving this screen otherwise stops
@@ -636,15 +638,11 @@ export function RecordingDock({
   // A failure to queue is reported and swallowed. The audio is saved either way, and
   // "Re-transcribe" on the meeting page does exactly this; losing the meeting because recognition
   // could not be queued would be far worse than ending it without a transcript.
-  //
-  // `thenMinutes` hands the minutes to the queue as well, to be written once there is a
-  // transcript to write them from. The answer tells the caller which case it is in: "live" when
-  // the transcript already exists and nothing was queued.
   const transcribeAfterRecording = useCallback(
-    async (thenMinutes: false | EndChoice["minutes"]): Promise<"live" | "queued" | "failed"> => {
+    async () => {
       // Recorded here without recognition, or on a host that only ever transcribes at the end
       // and has no transcript yet -- which also covers audio recorded before a reload.
-      if (!awaitingTranscript && !(deferred && transcripts.length === 0)) return "live";
+      if (!awaitingTranscript && !(deferred && transcripts.length === 0)) return;
       try {
         const model = activeModel;
         // The model and language this meeting was recorded with, as shown on this page. The
@@ -655,22 +653,18 @@ export function RecordingDock({
           body: JSON.stringify({
             model,
             language: effectiveSttLanguage(model, meetingLangRef.current ?? sttLanguageRef.current),
-            thenMinutes: thenMinutes !== false,
-            ...(thenMinutes ? { minutesParams: thenMinutes } : {}),
           }),
         });
         if (!res.ok) {
           const d = (await res.json().catch(() => null)) as { error?: string } | null;
           throw new Error(d?.error ?? `HTTP ${res.status}`);
         }
-        return "queued";
       } catch (e) {
         announce(
           t('Transcription failed: {error}. The recording is saved — use "Re-transcribe" on the meeting page.', {
             error: (e as Error).message,
           }),
         );
-        return "failed";
       }
     },
     [awaitingTranscript, deferred, transcripts.length, activeModel, meetingId, announce, t],
@@ -692,52 +686,17 @@ export function RecordingDock({
     [meetingId, stopRecording, protectRecording],
   );
 
-  // Asked from the dialog (end-dialog.tsx): how to write the minutes, and whether to keep the
-  // recording. The choices apply to this run only.
-  const endWithMinutes = useCallback(async (choice: EndChoice) => {
-    if (busy !== "none") return;
-    const minutes = choice.minutes ?? { provider: "", templateId: "" };
-    setBusy("summary");
-    try {
-      await closeMeeting(choice.protect, true);
-      // With no transcript yet, the queue writes the minutes once the recognition has made one.
-      // If it could not even be queued, there is nothing to write minutes from; the meeting
-      // page, where "Re-transcribe" is, is the place to land.
-      const later = await transcribeAfterRecording(minutes);
-      if (later === "live") {
-        // Accepted with 202 and written in the background; a refusal says why.
-        const asked = await fetch("/api/claude/summary", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ meetingId, ...minutes }),
-        });
-        if (!asked.ok) {
-          const refusal = (await asked.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(refusal?.error ?? `HTTP ${asked.status}`);
-        }
-      }
-      // Land on the meeting just recorded, where the minutes will appear as they finish —
-      // the list gives no sign of which meeting the generation belongs to.
-      // replace() so this recording page leaves the history — pressing "back" from the
-      // detail must not return here and restart the meeting.
-      void leave(`/${meetingId}`);
-    } catch (e) {
-      announce(t("Failed to start minutes generation: {error}", { error: (e as Error).message }));
-      setBusy("none");
-    }
-  }, [busy, meetingId, leave, announce, closeMeeting, transcribeAfterRecording, t]);
-
   // End the meeting and kick off speaker diarization: the detail page opens with
   // ?autodiarize=1 and starts Auto-diarize (apply + voiceprint naming) automatically.
   // Minutes are NOT generated — review the speakers first, then generate.
   const endWithDiarization = useCallback(async (choice: EndChoice) => {
     if (busy !== "none") return;
-    setBusy("summary");
+    setBusy("ending");
     try {
       await closeMeeting(choice.protect, true);
       // A transcript still to be made is followed by the meeting page, which starts
       // diarization once the lines have landed.
-      await transcribeAfterRecording(false);
+      await transcribeAfterRecording();
       // replace() so back navigation cannot return here and restart the meeting. The speaker
       // count chosen in the dialog goes with it; absent, the page works it out as it always has.
       void leave(`/${meetingId}?autodiarize=1${choice.speakers ? `&speakers=${choice.speakers}` : ""}`);
@@ -747,23 +706,19 @@ export function RecordingDock({
     }
   }, [busy, meetingId, leave, announce, closeMeeting, transcribeAfterRecording, t]);
 
-  const endOnly = useCallback(async () => {
-    if (busy !== "none") return;
-    const { ok, checked } = await confirm({
-      title: title || t("Meeting"),
-      message: t("End the meeting without generating minutes."),
-      confirmLabel: t("End"),
-      danger: true,
-      checkboxLabel: t(
-        "Protect the recording (otherwise auto-deleted after 7 days; used for diarization / re-transcription)",
-      ),
-    });
-    if (!ok) return;
-    await closeMeeting(checked, false);
-    await transcribeAfterRecording(false);
-    // replace() so back navigation cannot return to this recording page.
-    void leave(`/${meetingId}`);
-  }, [busy, confirm, title, meetingId, leave, closeMeeting, transcribeAfterRecording, t]);
+  // The usual end: the transcript, and nothing more. Asked from the stop sheet, which is also
+  // where the recording is protected or not.
+  const endKeepingTranscript = useCallback(
+    async (protect: boolean) => {
+      if (busy !== "none") return;
+      setBusy("ending");
+      await closeMeeting(protect, false);
+      await transcribeAfterRecording();
+      // replace() so back navigation cannot return to this recording page.
+      void leave(`/${meetingId}`);
+    },
+    [busy, meetingId, leave, closeMeeting, transcribeAfterRecording],
+  );
 
   // Started by mistake, or not worth keeping. The meeting goes to the trash rather than away:
   // "I did not mean to record that" is sometimes wrong, and the trash keeps it restorable for 30
@@ -829,6 +784,12 @@ export function RecordingDock({
   useDockSpace(!ended);
 
   const elapsedSec = startedAt ? Math.max(0, Math.floor((nowMs - startedAt.getTime()) / 1000)) : 0;
+
+  // Recorded and then stopped, with the meeting still open: the big button carries on from
+  // there. Anything already in the transcript counts, so a reload while paused still says so.
+  const [recordedHere, setRecordedHere] = useState(false);
+  if (active && !recordedHere) setRecordedHere(true);
+  const paused = !active && !ended && (recordedHere || transcripts.length > 0 || awaitingTranscript);
 
   // Block starting a recording if the meeting already ended. Stopping stays allowed.
   // Recording does not wait for the GPU any more — it asks for it, and the person decides.
@@ -1033,16 +994,31 @@ export function RecordingDock({
         </ul>
       </details>
 
-      {endDialog ? (
-        <EndDialog
-          kind={endDialog}
-          meetingId={meetingId}
+      {stopSheet ? (
+        <StopSheet
           title={title || t("Meeting")}
-          onCancel={() => setEndDialog(null)}
+          busy={busy !== "none"}
+          canDiarize={speakersOn ? transcripts.length > 0 || awaitingTranscript : undefined}
+          onCancel={() => setStopSheet(false)}
+          onEnd={(protect) => void endKeepingTranscript(protect)}
+          onDiarize={() => {
+            setStopSheet(false);
+            setDiarizeDialog(true);
+          }}
+          onDiscard={() => {
+            setStopSheet(false);
+            void discardAndEnd();
+          }}
+        />
+      ) : null}
+
+      {diarizeDialog ? (
+        <EndDialog
+          title={title || t("Meeting")}
+          onCancel={() => setDiarizeDialog(false)}
           onConfirm={(choice) => {
-            const kind = endDialog;
-            setEndDialog(null);
-            void (kind === "minutes" ? endWithMinutes(choice) : endWithDiarization(choice));
+            setDiarizeDialog(false);
+            void endWithDiarization(choice);
           }}
         />
       ) : null}
@@ -1050,9 +1026,11 @@ export function RecordingDock({
       {/* The dock: the one control a recording needs, where the thumb and the cursor are, and
           nowhere else. Fixed to the bottom of the window, so starting — which folds the check and
           the tips away above — cannot move it out from under the pointer, and the same size and
-          place whether it is recording or not: a red dot to start, a red square to stop. The
-          running time and the meter sit to its left, the ways to end the meeting to its right,
-          each in a slot of its own width so nothing beside the button can nudge it either. */}
+          place whatever state it is in: a red dot to start or carry on, two bars to pause. Pausing
+          is what that button has always done, so a hand used to it cannot end a meeting with it.
+          Ending is Stop, to its right, a different shape with its name under it. The running time
+          and the meter sit to the left, each side in a slot of its own width so nothing beside the
+          button can nudge it. */}
       {!ended ? (
         <div
           className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--elevated)] p-2 shadow-lg"
@@ -1101,124 +1079,87 @@ export function RecordingDock({
             ) : null}
             {/* Always there, so the dock is the same either side of the button; it only
                 lights up once the meeting is being recorded. */}
-            <span
-              className={`tabular-nums text-sm font-medium ${
-                active ? "text-[var(--text-secondary)]" : "text-[var(--text-muted)]"
-              }`}
-            >
-              {runningTime(elapsedSec)}
-            </span>
+            {paused ? (
+              // Still counting, since the meeting has not ended; the blink and the word say no
+              // sound is being taken (globals.css: still for anyone who asked for less motion).
+              <span className="flex flex-col items-end leading-tight">
+                <span className="text-[10px] font-medium text-[var(--error)]">{t("Paused")}</span>
+                <span className="tabular-nums text-sm font-medium text-[var(--error)] paused-blink">
+                  {runningTime(elapsedSec)}
+                </span>
+              </span>
+            ) : (
+              <span
+                className={`tabular-nums text-sm font-medium ${
+                  active ? "text-[var(--text-secondary)]" : "text-[var(--text-muted)]"
+                }`}
+              >
+                {runningTime(elapsedSec)}
+              </span>
+            )}
           </div>
 
           <button
             type="button"
             onClick={active ? stopRecording : startRecording}
             disabled={(external && !active) || startBlocked}
-            aria-label={active ? t("Stop recording") : t("Start recording")}
+            aria-label={active ? t("Pause recording") : paused ? t("Resume recording") : t("Start recording")}
             title={
               external
                 ? t("Recording is not available from an external network")
                 : ended
                   ? t("This meeting has ended")
                   : active
-                    ? t("Stop recording")
-                    : t("Start recording")
+                    ? t("Pause recording")
+                    : paused
+                      ? t("Resume recording")
+                      : t("Start recording")
             }
             className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-[3px] bg-[var(--surface)] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               active ? "border-[var(--error)]" : "border-[var(--border-strong)] hover:border-[var(--error)]"
             }`}
           >
             {active ? (
-              <span aria-hidden className="h-6 w-6 rounded-[5px] bg-[var(--error)]" />
+              <span aria-hidden className="flex gap-[5px]">
+                <span className="h-6 w-[7px] rounded-[2px] bg-[var(--error)]" />
+                <span className="h-6 w-[7px] rounded-[2px] bg-[var(--error)]" />
+              </span>
             ) : (
               <span aria-hidden className="h-10 w-10 rounded-full bg-[var(--error)]" />
             )}
           </button>
 
-          <div className="flex w-32 items-center pr-1 max-[370px]:w-24">
-            {active && clipping ? (
-              // Wraps within what is left beside End rather than squeezing End onto two lines.
-              <span className="mr-1 min-w-0 text-[10px] font-medium leading-tight text-[var(--warning)]">{t("Input too loud")}</span>
-            ) : null}
-            {/* What is pressed once, at the end: kept in one menu beside the button, out of
-                the way of the button itself. */}
-            <DropMenu
-              label={t("End the meeting")}
-              trigger={
-                <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                  {busy === "summary" ? t("Starting…") : t("End")}
-                  <ChevronUpIcon className="h-3.5 w-3.5" />
-                </span>
-              }
-              width={248}
-              className="shrink-0 rounded-full px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--foreground)] disabled:opacity-50"
+          <div className="flex w-32 items-center gap-1 pr-1 max-[370px]:w-24">
+            {/* Stop: the end of the meeting, pressed once. The sheet it opens says how. */}
+            <button
+              type="button"
+              onClick={() => setStopSheet(true)}
+              disabled={busy !== "none"}
+              title={t("End the meeting")}
+              className="flex shrink-0 flex-col items-center gap-0.5 rounded-xl px-1.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--foreground)] disabled:opacity-50"
             >
-              {(close) => (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      void close();
-                      setEndDialog("minutes");
-                    }}
-                    disabled={busy !== "none" || (transcripts.length === 0 && !awaitingTranscript)}
-                    className={MENU_ITEM}
-                    title={t("End the meeting and start generating minutes in the background")}
-                  >
-                    {t("Generate minutes")}
-                  </button>
-                  {speakersOn ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        void close();
-                        setEndDialog("diarize");
-                      }}
-                      disabled={busy !== "none" || (transcripts.length === 0 && !awaitingTranscript)}
-                      className={MENU_ITEM}
-                      title={t("End the meeting and assign speakers automatically; generate minutes after reviewing them")}
-                    >
-                      {t("Diarize")}
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => void close().then(endOnly)}
-                    disabled={busy !== "none"}
-                    className={MENU_ITEM}
-                  >
-                    {t("End only")}
-                  </button>
-                  <MenuRule />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => void close().then(discardAndEnd)}
-                    disabled={busy !== "none"}
-                    className={`${MENU_ITEM} !text-[var(--error)]`}
-                    title={t("For a meeting started by mistake: moves it to the trash instead of keeping it")}
-                  >
-                    {t("End without saving")}
-                  </button>
-                </>
-              )}
-            </DropMenu>
+              <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[var(--border-strong)]">
+                <span aria-hidden className="h-3.5 w-3.5 rounded-[3px] bg-[var(--foreground)]" />
+              </span>
+              <span className="text-[11px] font-medium leading-none">
+                {busy === "ending" ? t("Ending…") : t("Stop")}
+              </span>
+            </button>
+            {active && clipping ? (
+              // Wraps within what is left beside Stop rather than pushing it.
+              <span className="min-w-0 text-[10px] font-medium leading-tight text-[var(--warning)]">{t("Input too loud")}</span>
+            ) : null}
           </div>
         </div>
       ) : null}
 
-      {mine && active && recorder.idle && !endDialog ? (
+      {mine && active && recorder.idle && !stopSheet && !diarizeDialog ? (
         <IdlePrompt
           minutes={Math.round(IDLE_MS / 60_000)}
           onContinue={recorder.dismissIdle}
           onEnd={() => {
             recorder.dismissIdle();
-            // Minutes need something to be written from; with nothing yet, ending is all there is.
-            if (transcripts.length === 0 && !awaitingTranscript) void endOnly();
-            else setEndDialog("minutes");
+            setStopSheet(true);
           }}
         />
       ) : null}

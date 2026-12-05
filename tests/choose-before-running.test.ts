@@ -11,18 +11,16 @@ describe("ending a meeting", () => {
   const page = read("app/[id]/recording-dock.tsx");
 
   it("opens the dialog instead of running straight away", () => {
-    expect(page).toContain('setEndDialog("minutes");');
-    expect(page).toContain('setEndDialog("diarize");');
-    expect(page).not.toContain("onClick={endWithMinutes}");
+    // Stop opens the sheet, and the sheet's way to speaker separation opens the dialog.
+    expect(page).toContain("onClick={() => setStopSheet(true)}");
+    expect(page).toContain("setDiarizeDialog(true);");
     expect(page).not.toContain("onClick={endWithDiarization}");
   });
 
-  it("writes the minutes the way the dialog said, live or queued", () => {
-    expect(page).toContain("body: JSON.stringify({ meetingId, ...minutes })");
-    expect(page).toContain("...(thenMinutes ? { minutesParams: thenMinutes } : {})");
-    const dispatcher = read("lib/queue/dispatcher.ts");
-    expect(dispatcher).toContain("queueMinutesAfter(job.meetingId, r.minutesParams)");
-    expect(dispatcher).toContain('enqueue({ kind: "minutes", meetingId, params })');
+  it("writes no minutes on the way out", () => {
+    // Minutes come from the meeting page, once the speakers have been checked.
+    expect(page).not.toContain("/api/claude/summary");
+    expect(page).not.toContain("thenMinutes");
   });
 
   it("hands the speaker count to the meeting page", () => {

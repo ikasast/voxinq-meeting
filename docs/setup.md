@@ -527,9 +527,9 @@ phone before the first real one:
 
 - [ ] Voxinq opens on the phone
 - [ ] **New meeting** → **Record now**, then **Check the microphone** on the meeting's page shows the level moving
-- [ ] Start recording and speak — text appears (without a GPU, it appears after you stop)
-- [ ] **End** → **Generate minutes** — the minutes appear on the meeting's page
-- [ ] With Speaker separation on, **End** → **Diarize** — the lines are split by speaker
+- [ ] Start recording and speak — text appears (without a GPU, it appears after you end the meeting)
+- [ ] **Stop** → **End and keep the transcript**, then **Generate minutes** on the meeting's page — the minutes appear there
+- [ ] With Speaker separation on, **Stop** → **End and diarize** — the lines are split by speaker
 
 If separating speakers fails on an NVIDIA PC, it needs a Hugging Face token (`HF_TOKEN`) —
 see [Speaker separation](#speaker-separation). Without an NVIDIA GPU no token is needed. Anything
