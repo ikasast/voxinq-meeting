@@ -115,6 +115,8 @@ export function MeetingBody({
     // Past the end of the recording as well: the questions are asked right after it, while the
     // minutes are still being written.
     const side = prep.live || prep.has;
+  /** The recording dock floats at the foot of the page while this browser can record. */
+  const dockRoom = !prepStart.ended && !prepStart.readOnly;
     // White like any meeting's page, with what was said in the grey it has in the panel — so a
     // meeting does not change colour the moment its minutes arrive.
     return (
@@ -140,18 +142,24 @@ export function MeetingBody({
             </div>
             {/* Room under the last line for the recording dock. Inside the column, not after it:
                 the questions stay put only as far as the end of what holds them, and a recording
-                keeps the page at the very bottom. */}
-            {prepStart.ended || prepStart.readOnly ? null : <div aria-hidden className="h-28" />}
+                keeps the page at the very bottom. On a phone showing the questions it would only
+                push them down: they come after it there, and keep their own room below. Nobody
+                records from outside, so there is no dock there. */}
+            {dockRoom ? (
+              <div aria-hidden className={`h-28 ${side && tab === "prep" ? "max-lg:hidden" : ""}`} />
+            ) : null}
           </div>
         </div>
         {/* Reaches the window's right edge like the transcript's panel. Room at the foot for the
-            button that floats there. */}
+            button that floats there, and on a phone for the recording dock, which otherwise sat
+            over the answered questions and the summary with no way to scroll them out from under
+            it. */}
         {side ? (
           <aside
             aria-label={t("Questions")}
             className={`min-w-0 max-lg:mt-6 lg:sticky lg:top-0 lg:-mb-12 lg:-mr-8 lg:-mt-6 lg:h-dvh lg:w-[min(24rem,38vw)] lg:shrink-0 lg:overflow-y-auto lg:border-l lg:border-[var(--border)] lg:bg-[var(--panel)] lg:px-6 lg:pb-24 lg:pt-6 ${
               tab === "prep" ? "" : "max-lg:hidden"
-            }`}
+            } ${dockRoom ? "max-lg:pb-28" : ""}`}
           >
             <PrepView model={prep} />
           </aside>
