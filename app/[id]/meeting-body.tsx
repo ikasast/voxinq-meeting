@@ -141,7 +141,7 @@ export function MeetingBody({
             {/* Room under the last line for the recording dock. Inside the column, not after it:
                 the questions stay put only as far as the end of what holds them, and a recording
                 keeps the page at the very bottom. */}
-            {prepStart.ended ? null : <div aria-hidden className="h-28" />}
+            {prepStart.ended || prepStart.readOnly ? null : <div aria-hidden className="h-28" />}
           </div>
         </div>
         {/* Reaches the window's right edge like the transcript's panel. Room at the foot for the

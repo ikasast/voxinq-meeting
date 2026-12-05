@@ -10,10 +10,17 @@ import { showLine } from "./line-bus";
 type State = { enabled: boolean; prep: Prep; job: "queued" | "running" | null; waiting: boolean };
 
 export type PrepStart = {
-  /** External browsers are not shown this: it is written for whoever is going to ask. */
+  /** Whether the Questions extension is on. */
   show: boolean;
   /** Not being recorded: there is nothing more to prepare, and what there is can still be read. */
   ended: boolean;
+  /**
+   * A browser outside the private network, which can read but not change anything. It follows
+   * the questions as they are written (somebody in the room reading them on a work laptop) but
+   * gets no switch, no Update now, and nothing to add, remove or keep: the proxy refuses those
+   * writes from outside, so offering them would only end in an error.
+   */
+  readOnly?: boolean;
   initial: State;
 };
 
@@ -27,17 +34,20 @@ const POLL_MS = 5000;
  *
  * The page's layout depends on it, so the state lives here and meeting-body.tsx holds it.
  */
-export function usePrep(meetingId: string, { show, ended, initial }: PrepStart) {
+export function usePrep(meetingId: string, { show, ended, readOnly = false, initial }: PrepStart) {
   const t = useT();
   const [state, setState] = useState<State>(initial);
   const [failed, setFailed] = useState<string | null>(null);
 
   const url = `/api/meetings/${meetingId}/prep`;
   const live = show && state.enabled && !ended;
+  // A reader keeps asking while the meeting runs even with preparing off: the person recording
+  // can switch it on at any point, and a reader has no switch of their own to notice that by.
+  const polling = live || (show && readOnly && !ended);
   const working = show && state.job !== null;
 
   useEffect(() => {
-    if (!live && !working) return;
+    if (!polling && !working) return;
     const load = async () => {
       if (document.hidden) return;
       try {
@@ -54,7 +64,7 @@ export function usePrep(meetingId: string, { show, ended, initial }: PrepStart) 
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [live, working, url]);
+  }, [polling, working, url]);
 
   const send = useCallback(
     async (body: object) => {
@@ -96,12 +106,17 @@ export function usePrep(meetingId: string, { show, ended, initial }: PrepStart) 
     send,
     enable,
     ended,
+    readOnly,
     live,
     working,
     /** Whether anything has been prepared to read. */
     has: show && (prep.runs > 0 || prep.questions.length > 0),
-    /** Whether the page offers this at all: nothing to show on a finished meeting that never used it. */
-    offered: show && (!ended || prep.runs > 0 || prep.questions.length > 0),
+    /**
+     * Whether the page offers this at all: nothing to show on a finished meeting that never used
+     * it, and for a reader nothing until preparing is on. An empty panel with no switch in it
+     * would be a box with nothing to do.
+     */
+    offered: show && ((!ended && (state.enabled || !readOnly)) || prep.runs > 0 || prep.questions.length > 0),
     openCount: prep.questions.filter((q) => !q.answered).length,
   };
 }
@@ -138,9 +153,11 @@ function OpenQuestion({ q, isNew, model }: { q: PrepQuestion; isNew: boolean; mo
               {q.en}
             </p>
           ) : null}
-          <button type="button" onClick={() => void model.send({ action: "remove", id: q.id })} className={SMALL_LINK}>
-            {t("Remove this question")}
-          </button>
+          {model.readOnly ? null : (
+            <button type="button" onClick={() => void model.send({ action: "remove", id: q.id })} className={SMALL_LINK}>
+              {t("Remove this question")}
+            </button>
+          )}
         </div>
       ) : null}
     </li>
@@ -174,9 +191,11 @@ function AnsweredQuestion({ q, model }: { q: PrepQuestion; model: PrepModel }) {
             <button type="button" onClick={() => showLine(model.meetingId, lineId)} className={SMALL_LINK}>
               {t("Show the line")}
             </button>
-            <button type="button" onClick={() => void model.send({ action: "keep", id: q.id })} className={SMALL_LINK}>
-              {t("Keep it")}
-            </button>
+            {model.readOnly ? null : (
+              <button type="button" onClick={() => void model.send({ action: "keep", id: q.id })} className={SMALL_LINK}>
+                {t("Keep it")}
+              </button>
+            )}
           </div>
         </div>
       ) : null}
@@ -187,7 +206,7 @@ function AnsweredQuestion({ q, model }: { q: PrepQuestion; model: PrepModel }) {
 export function PrepView({ model, boxed = false }: { model: PrepModel; boxed?: boolean }) {
   const t = useT();
   const [draft, setDraft] = useState("");
-  const { state, failed, send, enable, ended, working, has, offered } = model;
+  const { state, failed, send, enable, ended, readOnly, working, has, offered } = model;
   const { prep } = state;
   if (!offered) return null;
 
@@ -207,7 +226,7 @@ export function PrepView({ model, boxed = false }: { model: PrepModel; boxed?: b
     >
       <div className="flex items-center gap-3">
         <h2 className="min-w-0 flex-1 font-medium text-[var(--text-strong)]">{t("Questions")}</h2>
-        {!ended ? (
+        {!ended && !readOnly ? (
           <>
             {!state.enabled ? (
               <span className="text-xs text-[var(--text-secondary)]">{t("Prepare during the recording")}</span>
@@ -228,14 +247,16 @@ export function PrepView({ model, boxed = false }: { model: PrepModel; boxed?: b
                 ? t("Up to {time}", { time: formatOffset(prep.throughMs / 1000) })
                 : null}
           </span>
-          <button
-            type="button"
-            disabled={working}
-            onClick={() => void send({ action: "run" })}
-            className="btn-outline !px-2.5 !py-0.5 !text-xs"
-          >
-            {t("Update now")}
-          </button>
+          {readOnly ? null : (
+            <button
+              type="button"
+              disabled={working}
+              onClick={() => void send({ action: "run" })}
+              className="btn-outline !px-2.5 !py-0.5 !text-xs"
+            >
+              {t("Update now")}
+            </button>
+          )}
         </div>
       ) : null}
 
@@ -267,26 +288,28 @@ export function PrepView({ model, boxed = false }: { model: PrepModel; boxed?: b
             </p>
           ) : null}
 
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void add();
-            }}
-          >
-            <input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={`+ ${t("Add your own question")}`}
-              aria-label={t("Add your own question")}
-              className="min-w-0 flex-1 rounded-md border border-dashed border-[var(--border-strong)] bg-transparent px-2 py-1 text-xs placeholder:text-[var(--text-muted)]"
-            />
-            {draft.trim() ? (
-              <button type="submit" className="btn-outline !px-2.5 !py-0.5 !text-xs">
-                {t("Add")}
-              </button>
-            ) : null}
-          </form>
+          {readOnly ? null : (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void add();
+              }}
+            >
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={`+ ${t("Add your own question")}`}
+                aria-label={t("Add your own question")}
+                className="min-w-0 flex-1 rounded-md border border-dashed border-[var(--border-strong)] bg-transparent px-2 py-1 text-xs placeholder:text-[var(--text-muted)]"
+              />
+              {draft.trim() ? (
+                <button type="submit" className="btn-outline !px-2.5 !py-0.5 !text-xs">
+                  {t("Add")}
+                </button>
+              ) : null}
+            </form>
+          )}
 
           {answered.length > 0 ? (
             <div>
