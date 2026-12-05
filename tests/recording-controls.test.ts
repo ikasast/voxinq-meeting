@@ -34,9 +34,11 @@ describe("the recording control", () => {
     // One size for both states, and fixed-width slots either side so nothing can push it.
     expect(bar.match(/flex h-16 w-16 shrink-0/g)).toHaveLength(1);
     expect(bar.match(/flex w-32 items-center/g)).toHaveLength(2);
-    // A dot or a square, and the words only for those who cannot see them.
-    expect(bar).toContain('aria-label={active ? t("Stop recording") : t("Start recording")}');
-    expect(bar).not.toMatch(/>\s*\{active \? t\("Stop recording"\) : t\("Start recording"\)\}\s*</);
+    // A dot or two bars, and the words only for those who cannot see them.
+    expect(bar).toContain(
+      'aria-label={active ? t("Pause recording") : paused ? t("Resume recording") : t("Start recording")}',
+    );
+    expect(bar).not.toMatch(/>\s*\{active \? t\("Pause recording"\)/);
   });
 
   it("keeps the guards that are still guards", () => {
@@ -73,11 +75,32 @@ describe("the recording control", () => {
     expect(details, "the clock is in both places").not.toContain("runningTime(elapsedSec)");
   });
 
-  it("keeps the ways to end the meeting in one menu beside it", () => {
-    const menu = src.slice(src.indexOf('label={t("End the meeting")}'));
-    for (const what of ['setEndDialog("minutes")', 'setEndDialog("diarize")', "endOnly", "discardAndEnd"]) {
-      expect(menu, what).toContain(what);
+  it("pauses with the big button and ends with Stop beside it", () => {
+    // The big button does what it always did, so a hand used to it cannot end a meeting with it.
+    expect(src).toContain("onClick={active ? stopRecording : startRecording}");
+    // Stop is a different shape, with its name under it, and asks how to end.
+    const stop = src.slice(src.indexOf("onClick={() => setStopSheet(true)}"));
+    expect(stop).toContain('t("Stop")');
+    const sheet = src.slice(src.indexOf("<StopSheet"));
+    for (const what of ["endKeepingTranscript(protect)", "setDiarizeDialog(true)", "discardAndEnd()"]) {
+      expect(sheet, what).toContain(what);
     }
+  });
+
+  it("is the same pause in the bar on every other page", () => {
+    const bar = readFileSync(join(__dirname, "..", "app/recording-bar.tsx"), "utf8");
+    expect(bar).toContain('aria-label={t("Pause recording")}');
+    expect(bar).not.toContain('t("Stop recording")');
+  });
+
+  it("says when it is paused", () => {
+    expect(src).toContain('{t("Paused")}');
+    expect(src).toContain("paused-blink");
+    // Still for anyone who asked for less motion.
+    const css = readFileSync(join(__dirname, "..", "app/globals.css"), "utf8");
+    expect(css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)", css.indexOf("paused-blink")))).toContain(
+      ".paused-blink",
+    );
   });
 });
 
