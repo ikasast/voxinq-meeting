@@ -37,5 +37,25 @@ export function ollamaContextBudget(override?: number): number {
   return typeof override === "number" && override >= 2048 ? override : CONTEXT_BUDGET.ollama;
 }
 
-/** Japanese is ~1.7-2 chars/token; 1.8 is a safe divisor. */
-export const estTokens = (s: string) => Math.ceil(s.length / 1.8);
+// Kana, kanji, hangul and full-width forms: about one token per 1.8 characters.
+const WIDE =
+  /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\u{20000}-\u{3134f}]/u;
+
+/**
+ * Rough token count, by script.
+ *
+ * Japanese runs at about 1.8 characters a token; English and other Latin-script text at about
+ * 4. Counting everything at 1.8 read an English transcript as twice its size, so an hour-long
+ * talk in English was split and condensed before the minutes saw it, losing detail that would
+ * have fitted. Latin is counted at 3.5 rather than 4: an estimate that runs short decides that
+ * a transcript fits when it does not, and the end is cut off instead of condensed.
+ */
+export function estTokens(s: string): number {
+  let wide = 0;
+  let narrow = 0;
+  for (const ch of s) {
+    if (WIDE.test(ch)) wide++;
+    else narrow++;
+  }
+  return Math.ceil(wide / 1.8 + narrow / 3.5);
+}

@@ -37,7 +37,7 @@ describe("asking of a transcript", () => {
 
   it("condenses a meeting too long to read at once, rather than cutting it off", () => {
     // The same map-reduce the minutes use, so the far half of a long meeting is answered from.
-    expect(ask).toContain("condenseTranscript(provider, cfg, source, avail, language, signal)");
+    expect(ask).toContain("condenseTranscript(provider, cfg, source, avail, signal)");
     expect(ask).toContain("condensed = true");
   });
 

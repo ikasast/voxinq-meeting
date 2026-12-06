@@ -185,7 +185,7 @@ export async function askTranscript(
   if (excerpt) {
     source = excerpt.text;
   } else if (estTokens(source) > avail) {
-    source = await condenseTranscript(provider, cfg, source, avail, language, signal);
+    source = await condenseTranscript(provider, cfg, source, avail, signal);
     condensed = true;
   }
 
@@ -267,7 +267,7 @@ export async function askBoth(
   if (excerpt) {
     source = excerpt.text;
   } else if (estTokens(source) > transcriptRoom) {
-    source = await condenseTranscript(provider, cfg, source, transcriptRoom, language, signal);
+    source = await condenseTranscript(provider, cfg, source, transcriptRoom, signal);
     condensed = true;
   }
 

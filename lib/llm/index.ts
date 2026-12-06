@@ -11,7 +11,7 @@ import { type SpeakerNames, nameOf } from "../speakers";
 import { anthropicProvider } from "./anthropic";
 import { ollamaProvider } from "./ollama";
 import { openaiProvider } from "./openai";
-import { CONTEXT_BUDGET, ollamaContextBudget } from "./context";
+import { CONTEXT_BUDGET, estTokens, ollamaContextBudget } from "./context";
 import type { ChatProvider, ChatUsage, LlmConfig, LlmProviderName } from "./types";
 
 // Budgets live in provider.ts; see the note there on why the Ollama one is a VRAM figure.
@@ -21,10 +21,6 @@ import type { ChatProvider, ChatUsage, LlmConfig, LlmProviderName } from "./type
 // the length could still be chosen.
 const MINUTES_MAX_TOKENS = 8192;
 
-const LANG_NAME: Record<string, string> = { ja: "日本語", en: "英語", zh: "中国語" };
-
-// Rough token estimate. Japanese is ~1.7-2 chars/token; use 1.8 as a safe divisor.
-const estTokens = (s: string) => Math.ceil(s.length / 1.8);
 
 /** One line of a transcript, as much of it as a prompt needs. */
 export type PromptLine = {
@@ -143,21 +139,76 @@ export function sanitizeSummary(text: string): string {
   return t;
 }
 
+/**
+ * Whether a stretch of transcript is in a Latin-script language (English, mostly), by counting
+ * letters. Its notes are then asked for in English, with the prompt itself in English: a small
+ * model told in Japanese to "keep the transcript's language" writes Japanese anyway.
+ */
+export function isLatinScript(text: string): boolean {
+  const latin = (text.match(/[A-Za-z\u00c0-\u024f]/g) ?? []).length;
+  const wide = (text.match(/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\p{Script=Hangul}]/gu) ?? []).length;
+  return latin > 4 * wide;
+}
+
+// Room for one chunk's notes. 1500 squeezed a quarter of an hour into a dozen lines, and what a
+// lecture is made of -- why, how, what came out of it -- went first.
+const NOTES_MAX_TOKENS = 2500;
+
+/**
+ * The note-taking prompt for one chunk (the "map" step).
+ *
+ * The notes stay in the transcript's language. Translating while condensing made two lossy
+ * steps one, and an English talk came out as Japanese fragments before the minutes were even
+ * written; the final pass translates once, from the notes, into the minutes' language.
+ *
+ * `aim` is the format the final pass will follow, so the notes keep what its headings need: a
+ * lecture's argument and its questions, not only a meeting's decisions and to-dos.
+ */
+export function condensePrompt(text: string, part: number, total: number, aim?: string): string {
+  const format = aim?.trim();
+  if (isLatinScript(text)) {
+    return [
+      `You take notes for someone who will write up a long recording. Below is part ${part} of ${total} of its transcript, made by speech recognition. Take thorough notes on this part.`,
+      "- Write the notes in the same language as the transcript. Do not translate.",
+      "- Bullet points, in the order things were said, so the line of argument can be followed: claims and the reasons or evidence for them, methods and how things work, results, decisions, open issues and to-dos, and each question with its answer.",
+      "- Keep a number only with what it measures and its unit. Leave out a number when that is unclear.",
+      "- Keep names, technical terms and who is responsible for what. Fix words that are plainly speech-recognition errors from the context.",
+      "- Do not over-summarize. No preamble and no headings, bullet points only. Nothing that is not in this part.",
+      format
+        ? `\nThe write-up will follow the structure below. Keep the material its headings need (take notes; do not write in this structure).\n"""\n${format}\n"""`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return [
+    `あなたは記録作成の補助です。以下は、音声認識で書き起こした長い発言ログの一部（パート${part}/${total}）です。あとで全体から記録をまとめるため、この部分の内容を漏れなくメモにしてください。`,
+    "- メモは発言ログと同じ言語で書く（翻訳しない）。",
+    "- 話の流れが追えるよう、話された順に箇条書きにする。主張とその理由・根拠、説明された手法や仕組み、結果、決定事項・課題・TODO、質問とその答えを残す。",
+    "- 数値は、何の値か（対象と単位）が分かる形で残す。それが分からない数値は書かない。",
+    "- 固有名詞・専門用語・担当者は落とさない。明らかな音声認識の誤りは文脈から直してよい。",
+    "- 要約しすぎない。前置き・見出しは不要、箇条書きのみ。この部分に無い事項は書かない。",
+    format
+      ? `\n最終的な記録は次の見出し構成で書かれます。各見出しに必要な材料が残るようにメモしてください（この構成で書くのではなく、材料を残す）。\n"""\n${format}\n"""`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 // Condense a chunk of transcript into faithful bullet notes (the "map" step).
 // Used only when the full transcript does not fit the model context.
 async function condenseChunk(
   provider: ChatProvider,
   cfg: LlmConfig,
   text: string,
-  language: string,
   part: number,
   total: number,
+  aim: string | undefined,
   signal?: AbortSignal,
 ): Promise<string> {
-  const lang = LANG_NAME[language] ?? "日本語";
-  const system = `あなたは会議の記録補助です。以下は長い会議の発言ログの一部（パート${part}/${total}）です。あとで議事録にまとめるため、この部分に含まれる内容を${lang}で漏れなく箇条書きにしてください。決定事項・議論・課題・TODO・数値・固有名詞・担当者は落とさない。要約しすぎない。前置き・見出しは不要、箇条書きのみ。この部分に無い事項は書かない。`;
   const notes = await provider.chat(
-    { system, user: text, maxTokens: 1500 },
+    { system: condensePrompt(text, part, total, aim), user: text, maxTokens: NOTES_MAX_TOKENS },
     cfg,
     signal,
   );
@@ -171,7 +222,9 @@ async function condenseChunk(
 // Pure and exported for tests: chunks must cover every line, in order, with no loss.
 export function splitForCondense(conversation: string, avail: number): string[] {
   const lines = conversation.split("\n");
-  const chunkBudget = Math.max(1024, avail - 1200); // leave room for the note-prompt overhead
+  // Room for the note prompt and the notes. This was avail - 1200 when notes were capped at 1500
+  // tokens; the larger notes come out of the chunk, so a call asks for no more than it did.
+  const chunkBudget = Math.max(1024, avail - 1200 - (NOTES_MAX_TOKENS - 1500));
   const chunks: string[] = [];
   let cur: string[] = [];
   let curTok = 0;
@@ -194,20 +247,21 @@ export async function condenseTranscript(
   cfg: LlmConfig,
   conversation: string,
   avail: number,
-  language: string,
   signal?: AbortSignal,
+  /** The format the result is condensed for, when it is for minutes (see condensePrompt). */
+  aim?: string,
 ): Promise<string> {
   const chunks = splitForCondense(conversation, avail);
   const notes: string[] = [];
   for (let i = 0; i < chunks.length; i++) {
     notes.push(
-      `# パート${i + 1}\n${await condenseChunk(provider, cfg, chunks[i], language, i + 1, chunks.length, signal)}`,
+      `# パート${i + 1}\n${await condenseChunk(provider, cfg, chunks[i], i + 1, chunks.length, aim, signal)}`,
     );
   }
   const combined = notes.join("\n\n");
   // If even the combined notes overflow (very long meeting), condense once more.
   return estTokens(combined) > avail
-    ? condenseTranscript(provider, cfg, combined, avail, language, signal)
+    ? condenseTranscript(provider, cfg, combined, avail, signal, aim)
     : combined;
 }
 
@@ -295,7 +349,7 @@ export async function writeMinutes(
   let source = conversation;
   let condensed = false;
   if (estTokens(conversation) > avail) {
-    source = await condenseTranscript(provider, cfg, conversation, avail, language, signal);
+    source = await condenseTranscript(provider, cfg, conversation, avail, signal, effectiveFormat);
     condensed = true;
   }
 
@@ -308,9 +362,10 @@ export async function writeMinutes(
   const prefill = firstHeading ? `${firstHeading}\n` : undefined;
 
   // When condensed, the source is bullet notes extracted from the whole meeting rather than
-  // the raw log, but the instruction is the same: base the minutes only on this material.
+  // the raw log, but the instruction is the same: base the minutes only on this material. The
+  // notes are in the transcript's language (condensePrompt); the system prompt pins the output.
   const sourceLabel = condensed
-    ? "以下は、長い会議の発言ログ全体から抽出した要点メモ（会議全体をカバー）です。"
+    ? "以下は、長い発言ログ全体から抽出した要点メモ（全体をカバー。発言ログの言語のまま）です。"
     : "以下は、この会議で話されたことの書き起こし全文です。";
   const raw = await provider.chat(
     {

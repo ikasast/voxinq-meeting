@@ -3,6 +3,7 @@ import {
   buildSummarySystemPrompt,
   DEFAULT_MINUTES_INSTRUCTIONS,
   DEFAULT_SUMMARY_FORMAT,
+  usesBuiltInInstructions,
 } from "../lib/minutes-prompt";
 
 describe("buildSummarySystemPrompt", () => {
@@ -37,12 +38,37 @@ describe("buildSummarySystemPrompt", () => {
     expect(p).toContain("話者名は一切書かない");
   });
 
-  it("always asks for the fullest minutes, as the old Detailed level did", () => {
+  it("asks for the fullest minutes with the built-in instructions, as the old Detailed level did", () => {
     const p = buildSummarySystemPrompt(null, {});
     expect(p).toContain("## 詳しさ");
     expect(p).toContain("取りこぼさず");
-    // A format's own instructions do not remove it.
-    expect(buildSummarySystemPrompt(null, { instructions: "- 敬体で書く。" })).toContain("## 詳しさ");
+  });
+
+  it("keeps the fullest minutes for an unedited copy of the built-in instructions", () => {
+    // New templates start with a copy, and the meeting template most people have is one.
+    const copy = DEFAULT_MINUTES_INSTRUCTIONS.replace(/\n/g, "\r\n  ") + "\n";
+    expect(buildSummarySystemPrompt(null, { instructions: copy })).toContain("## 詳しさ");
+  });
+
+  it("leaves how detailed to a template that writes its own instructions", () => {
+    // A lecture report asks for a few paragraphs; "many bullets, topic by topic" beside that
+    // pulled a small model back to fragments.
+    const p = buildSummarySystemPrompt(null, { instructions: "- 段落の文章で700字程度にまとめる。" });
+    expect(p).not.toContain("## 詳しさ");
+    expect(p).not.toContain("箇条書きで丁寧に");
+  });
+
+  it("does not call every recording a meeting", () => {
+    expect(buildSummarySystemPrompt(null, {})).toContain("会議や講演の記録をまとめる担当者");
+  });
+});
+
+describe("usesBuiltInInstructions", () => {
+  it("is true for none and for an unedited copy, false for anything else", () => {
+    expect(usesBuiltInInstructions(undefined)).toBe(true);
+    expect(usesBuiltInInstructions("  ")).toBe(true);
+    expect(usesBuiltInInstructions(DEFAULT_MINUTES_INSTRUCTIONS)).toBe(true);
+    expect(usesBuiltInInstructions(DEFAULT_MINUTES_INSTRUCTIONS + "\n- 敬体で書く。")).toBe(false);
   });
 });
 

@@ -61,8 +61,31 @@ export const DEFAULT_MINUTES_INSTRUCTIONS = `- 発言ログをそのままコピ
 
 // How thorough. There used to be three levels to choose from (brief / standard / detailed); v4
 // keeps the fullest one for every run, and anything shorter is a format's own instructions.
+//
+// It belongs to the built-in instructions, not to the fixed rules: it asks for bullets, topic
+// by topic, and a template written for a lecture report asks for a few paragraphs instead. With
+// both in one prompt a small model follows whichever it happens to weigh more, and a lecture
+// came out as the fragmented bullets its template had asked it not to write.
 const DETAIL_RULE =
-  "会議の内容を充実させて詳しくまとめる。「会議の詳細」は議題ごとに、誰が何を述べ・どう議論し・どう決まったかを取りこぼさず、必要なだけ多くの箇条書きで丁寧に記述する（発言ログにある事項に限る）。";
+  "内容を充実させて詳しくまとめる。議題ごとに、誰が何を述べ・どう議論し・どう決まったかを取りこぼさず、必要なだけ多くの箇条書きで丁寧に記述する（発言ログにある事項に限る）。";
+
+const normalize = (s: string) =>
+  s
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n")
+    .trim();
+
+/**
+ * Whether these instructions are the built-in ones: none, or an unedited copy of them. A new
+ * template starts with a copy (the settings page fills it in), and that copy should keep
+ * writing the minutes it always did.
+ */
+export function usesBuiltInInstructions(instructions?: string): boolean {
+  const own = normalize(instructions ?? "");
+  return !own || own === normalize(DEFAULT_MINUTES_INSTRUCTIONS);
+}
 
 /** What the meeting is, as recorded: its name, when it was held, who was registered for it. */
 export type MeetingFacts = { title?: string; when?: string; participants?: string[] };
@@ -107,9 +130,12 @@ export function buildSummarySystemPrompt(
 
   const instructions = opts?.instructions?.trim() || DEFAULT_MINUTES_INSTRUCTIONS;
 
-  const detailSection = `\n\n## 詳しさ\n${DETAIL_RULE}`;
+  // A template with its own instructions decides how detailed, and in what form, by itself.
+  const detailSection = usesBuiltInInstructions(opts?.instructions) ? `\n\n## 詳しさ\n${DETAIL_RULE}` : "";
 
-  return `あなたは会議の議事録をまとめる担当者です。
+  // "会議や講演": a lecture recorded here goes through the same prompt, and calling every
+  // recording a meeting pulled a talk toward agenda items and to-dos.
+  return `あなたは会議や講演の記録をまとめる担当者です。
 これから渡すのは、音声認識で書き起こした未整形の発言ログです。内容を**要約して**、Markdown の議事録にしてください。${meetingSection(opts?.meeting)}${seriesSection(opts?.seriesBackground)}${agendaSection(description)}
 
 **出力は必ず${langName}で書いてください。** 発言ログが何語であっても、議事録は${langName}で生成します（見出しも${langName}）。

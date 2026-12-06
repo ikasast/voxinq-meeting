@@ -59,4 +59,16 @@ describe("estTokens", () => {
   it("rounds up, so a budget is never quietly exceeded", () => {
     expect(estTokens("a")).toBe(1);
   });
+
+  it("reads English at 3.5 characters per token, not as Japanese", () => {
+    // At 1.8 an hour-long English talk looked twice its size and was condensed needlessly.
+    expect(estTokens("word ".repeat(700))).toBe(1000);
+  });
+
+  it("counts each part of mixed text at its own rate", () => {
+    expect(estTokens("あ".repeat(18) + "a".repeat(35))).toBe(20);
+    // Full-width forms and kanji count as wide, and a surrogate pair is one character.
+    expect(estTokens("ＡＢ漢字")).toBe(Math.ceil(4 / 1.8));
+    expect(estTokens("𠮷".repeat(9))).toBe(5);
+  });
 });
