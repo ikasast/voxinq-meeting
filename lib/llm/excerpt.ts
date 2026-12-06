@@ -16,7 +16,7 @@
 import { estTokens } from "./context";
 
 /** How much of a meeting is sent as an excerpt: a few minutes' reading, not half a minute. */
-// Counted by estTokens (1.8 characters a token), which runs short for Japanese on the models in
+// Counted by estTokens (1.8 characters a token for Japanese), which runs short for Japanese on the models in
 // use (nearer 1.45): 4500 here is about 5500 the model reads.
 export const EXCERPT_TOKENS = 4500;
 /** Below this the whole meeting is read: an excerpt would save little and might miss. */
