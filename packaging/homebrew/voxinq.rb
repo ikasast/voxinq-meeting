@@ -15,8 +15,8 @@
 class Voxinq < Formula
   desc "Self-hosted meeting minutes: record in the browser, transcribe on your own machine"
   homepage "https://github.com/ikasast/voxinq-meeting"
-  url "https://github.com/ikasast/voxinq-meeting/releases/download/v4.12.0/voxinq-4.12.0.tar.gz"
-  sha256 "8c82b102923d24e7827e9336b340eaece0e0e4c05b5ef1c00794b10d05616acb"
+  url "https://github.com/ikasast/voxinq-meeting/releases/download/v4.12.1/voxinq-4.12.1.tar.gz"
+  sha256 "8b9f2ea43df59f27ec2eacee00f25f6f74338ff0d13a1368bad27b035001c3f4"
   license "MIT"
 
   depends_on "node"
