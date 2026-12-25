@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useT } from "@/app/locale-provider";
+import { fetchRecordingInfo } from "@/lib/recording-info";
 
 // "Resume recording" for an ended meeting — shown only when the recording (WAV) is still kept.
 // Resuming appends a new session to the existing recording (STT appends the WAV and offsets
@@ -14,18 +15,12 @@ export function ResumeRecordingButton({ meetingId }: { meetingId: string }) {
   const t = useT();
 
   useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/meetings/${meetingId}/recording`, { signal: AbortSignal.timeout(6000) })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { exists?: boolean } | null) => {
-        if (!cancelled && d?.exists) setExists(true);
-      })
-      .catch(() => {
-        // STT unreachable (e.g. external access) — just don't offer resume.
-      });
-    return () => {
-      cancelled = true;
-    };
+    const gone = new AbortController();
+    // No answer (STT unreachable, e.g. external access) — just don't offer resume.
+    void fetchRecordingInfo(meetingId, gone.signal).then((d) => {
+      if (!gone.signal.aborted && d?.exists) setExists(true);
+    });
+    return () => gone.abort();
   }, [meetingId]);
 
   if (!exists) return null;
