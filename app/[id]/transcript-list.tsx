@@ -37,6 +37,7 @@ import { useGpuBusy } from "../use-gpu-busy";
 import { SpeakerNamesEditor } from "./speakers-ui";
 import { TrimRecording } from "./trim-recording";
 import { shareText } from "./share-text";
+import { fetchRecordingInfo } from "@/lib/recording-info";
 import { CopyButton } from "./copy-button";
 import { DropMenu, MENU_ITEM, MenuRule } from "../drop-menu";
 import { profileDestination, sttDestination } from "@/lib/stt/destination";
@@ -140,6 +141,7 @@ export function TranscriptList({
   const [notice, setNotice] = useState<string | null>(null);
   const [diarWarn, setDiarWarn] = useState<string | null>(null);
   const [recInfo, setRecInfo] = useState<RecordingInfo | null>(null);
+  const [endedAt, setEndedAt] = useState<string | null>(meetingEndedAt);
   const [recBusy, setRecBusy] = useState(false);
   // Busy from the first frame when the page opened on a recognition already in the queue (see
   // the effect that follows it), so the button is never briefly offered for one on its way.
@@ -229,18 +231,16 @@ export function TranscriptList({
       });
   }, []);
 
+  // Asked again whenever the meeting ends. This list is on the page from before the recording
+  // starts, and what it was told then -- there is none -- outlived the end: no player, no
+  // trimming, and separation refused, until the page was reloaded.
   useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/meetings/${meetingId}/recording`, { signal: AbortSignal.timeout(6000) })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: RecordingInfo | null) => {
-        if (!cancelled && d) setRecInfo(d);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [meetingId]);
+    const gone = new AbortController();
+    void fetchRecordingInfo<RecordingInfo>(meetingId, gone.signal).then((d) => {
+      if (!gone.signal.aborted) setRecInfo(d);
+    });
+    return () => gone.abort();
+  }, [meetingId, endedAt]);
 
   // Timeline positions come from where each utterance actually sits in the recording — see
   // lib/audio-position.ts for the order of sources and why the wall-clock estimate is last.
@@ -966,7 +966,6 @@ export function TranscriptList({
   // In-progress text (what the speaker is saying right now) is deliberately not shown: it is
   // never persisted, so it exists only inside the recording browser.
   const router = useRouter();
-  const [endedAt, setEndedAt] = useState<string | null>(meetingEndedAt);
   const [liveOffline, setLiveOffline] = useState(false);
   const { subscribe: recSubscribe, current: recCurrent } = useRecorderApi();
   // What the server last told us, as the base for merging: see lib/live-merge.
@@ -978,6 +977,19 @@ export function TranscriptList({
   const [begun, setBegun] = useState(false);
   const booked = upcoming && !begun;
   const markBegun = useCallback(() => setBegun(true), []);
+  // The page drawn again with another end: ended, or reopened by "Resume recording", which is
+  // followed live like any other. What the server said last wins.
+  const [drawnEnd, setDrawnEnd] = useState(meetingEndedAt);
+  if (meetingEndedAt !== drawnEnd) {
+    setDrawnEnd(meetingEndedAt);
+    // Usually the poll below saw the end first and has asked about the recording already:
+    // clearing that answer here would lose it, since the same end is not asked about twice.
+    if (meetingEndedAt !== endedAt) {
+      setEndedAt(meetingEndedAt);
+      setRecInfo(null);
+      if (!meetingEndedAt) setBegun(true);
+    }
+  }
   // Whether the server still drew it as booked, for the moment its first line arrives: the page
   // and the sidebar are drawn again then, to move it out of Upcoming.
   const drawnBooked = useRef(upcoming);
@@ -1067,6 +1079,7 @@ export function TranscriptList({
       if (data.endedAt) {
         stopped = true;
         setEndedAt(data.endedAt);
+        setRecInfo(null); // what was known during the recording
         // Re-render the server component so the header dates, the minutes section and the
         // recording player reflect the finished meeting.
         router.refresh();
