@@ -3,17 +3,17 @@
 # service runs on a Mac or an AMD/Intel GPU. Both are installed so the choice can be made at
 # startup from the hardware -- see backends.py.
 faster-whisper>=1.2.1
-pywhispercpp>=1.5.1
+pywhispercpp>=1.5.3
 
 # Reached directly by translator.py and by the audio decoder, but until now they arrived only
 # as faster-whisper's own dependencies. Named here so that dropping or swapping a backend
 # cannot silently take them away.
-ctranslate2>=4.9.1
+ctranslate2>=4.9.5
 tokenizers>=0.23.3
 huggingface_hub>=1.33.0
 # Only translator.py: M2M100 tokenises with SentencePiece, which has no tokenizers file.
 sentencepiece>=0.2.3
 
-fastapi>=0.165.0
-uvicorn[standard]>=0.55.0
+fastapi>=0.170.4
+uvicorn[standard]>=0.58.0
 numpy>=2.4.6
